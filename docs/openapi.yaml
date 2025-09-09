@@ -1,1 +1,695 @@
-# Здесь будет OpenAPI описание всех доступных эндпоинтов и моделей данных.
+openapi: 3.0.3
+info:
+  title: Bank Cards API
+  version: "1.0.0"
+  description: |
+    REST API для управления банковскими картами, пользователями и переводами.
+    Включает регистрацию/аутентификацию пользователей (JWT), операции с картами
+    — создание, получение, изменение статуса/баланса, переводы между картами,
+    получение маскированного номера и проверку активности карты.
+servers:
+  - url: http://localhost:8080
+    description: Локальный сервер (по-умолчанию)
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    LoginRequest:
+      type: object
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+      required:
+        - username
+        - password
+      example:
+        username: "user1"
+        password: "secret123"
+    RegisterRequest:
+      type: object
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+        email:
+          type: string
+        firstName:
+          type: string
+        lastName:
+          type: string
+        role:
+          type: string
+          description: "Опционально, по умолчанию USER"
+      required:
+        - username
+        - password
+        - email
+        - firstName
+        - lastName
+      example:
+        username: "user1"
+        password: "secret123"
+        email: "user1@example.com"
+        firstName: "John"
+        lastName: "Doe"
+        role: "USER"
+    JwtResponse:
+      type: object
+      properties:
+        token:
+          type: string
+        type:
+          type: string
+        username:
+          type: string
+        role:
+          type: string
+      example:
+        token: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+        type: "Bearer"
+        username: "user1"
+        role: "USER"
+    CardResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+        maskedNumber:
+          type: string
+        cardHolder:
+          type: string
+        expiryDate:
+          type: string
+          format: date
+        status:
+          type: string
+          enum: [ACTIVE, BLOCKED, EXPIRED]
+        balance:
+          type: number
+          format: double
+        createdAt:
+          type: string
+          format: date-time
+        isActive:
+          type: boolean
+        isExpired:
+          type: boolean
+      example:
+        id: 1
+        maskedNumber: "**** **** **** 1234"
+        cardHolder: "John Doe"
+        expiryDate: "2026-09-01"
+        status: "ACTIVE"
+        balance: 100.0
+        createdAt: "2025-09-01 12:00:00"
+        isActive: true
+        isExpired: false
+    CreateCardRequest:
+      type: object
+      properties:
+        userId:
+          type: integer
+        cardHolder:
+          type: string
+      required:
+        - userId
+        - cardHolder
+      example:
+        userId: 1
+        cardHolder: "John Doe"
+    UpdateStatusRequest:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [ACTIVE, BLOCKED, EXPIRED]
+        requesterRole:
+          type: string
+      required:
+        - status
+        - requesterRole
+      example:
+        status: "BLOCKED"
+        requesterRole: "ADMIN"
+    UpdateBalanceRequest:
+      type: object
+      properties:
+        amount:
+          type: number
+          format: double
+      required:
+        - amount
+      example:
+        amount: 50.0
+    TransferRequest:
+      type: object
+      properties:
+        fromCardId:
+          type: integer
+        toCardId:
+          type: integer
+        amount:
+          type: number
+          format: double
+        userId:
+          type: integer
+        description:
+          type: string
+      required:
+        - fromCardId
+        - toCardId
+        - amount
+        - userId
+      example:
+        fromCardId: 1
+        toCardId: 2
+        amount: 50.0
+        userId: 1
+        description: "Payment"
+    TransferResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+        fromCardMasked:
+          type: string
+        toCardMasked:
+          type: string
+        amount:
+          type: number
+          format: double
+        description:
+          type: string
+        status:
+          type: string
+          enum: [PENDING, COMPLETED, FAILED, CANCELLED]
+        timestamp:
+          type: string
+          format: date-time
+      example:
+        id: 10
+        fromCardMasked: "**** **** **** 1234"
+        toCardMasked: "**** **** **** 5678"
+        amount: 50.0
+        description: "Payment"
+        status: "COMPLETED"
+        timestamp: "2025-09-01 12:00:00"
+    UserResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+        username:
+          type: string
+        email:
+          type: string
+        firstName:
+          type: string
+        lastName:
+          type: string
+        role:
+          type: string
+        fullName:
+          type: string
+      example:
+        id: 1
+        username: "user1"
+        email: "user1@example.com"
+        firstName: "John"
+        lastName: "Doe"
+        role: "USER"
+        fullName: "John Doe"
+    ErrorResponse:
+      type: object
+      properties:
+        status:
+          type: integer
+        error:
+          type: string
+        message:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        path:
+          type: string
+      example:
+        status: 400
+        error: "Validation Error"
+        message: "Validation failed: {username=Username is required}"
+        timestamp: "2025-09-01 12:00:00"
+        path: "/cards"
+  parameters:
+    cardId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+      description: "ID карты"
+    userIdPath:
+      name: userId
+      in: path
+      required: true
+      schema:
+        type: integer
+      description: "ID пользователя"
+security:
+  - bearerAuth: []
+paths:
+  /auth/register:
+    post:
+      summary: Регистрация пользователя
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+      responses:
+        "201":
+          description: Пользователь успешно зарегистрирован
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserResponse"
+        "400":
+          description: Ошибка валидации
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /auth/login:
+    post:
+      summary: Логин — получение JWT
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Токен авторизации
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JwtResponse"
+        "401":
+          description: Неверные учетные данные
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /cards:
+    post:
+      summary: Создать карту для пользователя
+      tags: [Cards]
+      security:
+        - bearerAuth: []
+      requestBody:
+        description: Создать карту (можно передавать userId и cardHolder)
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCardRequest"
+      responses:
+        "201":
+          description: Карта создана
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CardResponse"
+        "400":
+          description: Ошибка валидации
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Пользователь не найден
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    get:
+      summary: Получить все карты (админ)
+      tags: [Cards]
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: page
+          schema:
+            type: integer
+          description: Номер страницы (0-based)
+        - in: query
+          name: size
+          schema:
+            type: integer
+          description: Размер страницы
+      responses:
+        "200":
+          description: Страница с картами
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  content:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CardResponse"
+                  totalElements:
+                    type: integer
+                  totalPages:
+                    type: integer
+                  number:
+                    type: integer
+  /cards/user/{userId}:
+    get:
+      summary: Получить карты пользователя (с фильтром поиска)
+      tags: [Cards]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/userIdPath"
+        - in: query
+          name: search
+          schema:
+            type: string
+          description: Текстовый поиск (опционально)
+        - in: query
+          name: page
+          schema:
+            type: integer
+        - in: query
+          name: size
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Страница с картами пользователя
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  content:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CardResponse"
+                  totalElements:
+                    type: integer
+                  totalPages:
+                    type: integer
+                  number:
+                    type: integer
+        "404":
+          description: Пользователь не найден
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /cards/{id}:
+    get:
+      summary: Получить карту по ID
+      tags: [Cards]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/cardId"
+      responses:
+        "200":
+          description: Card
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CardResponse"
+        "404":
+          description: Карта не найдена
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      summary: Удалить карту (только админ)
+      tags: [Cards]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/cardId"
+        - in: query
+          name: requesterRole
+          schema:
+            type: string
+          required: true
+          description: Роль запрашивающего (ADMIN)
+      responses:
+        "200":
+          description: Успешно удалено
+        "403":
+          description: Доступ запрещен
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /cards/{id}/status:
+    put:
+      summary: Обновить статус карты
+      tags: [Cards]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/cardId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateStatusRequest"
+      responses:
+        "200":
+          description: Обновлённая карта
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CardResponse"
+        "403":
+          description: Отказ в доступе
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /cards/{id}/balance:
+    put:
+      summary: Обновить баланс карты (положить/снять сумму)
+      tags: [Cards]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/cardId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateBalanceRequest"
+      responses:
+        "200":
+          description: Обновлённая карта
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CardResponse"
+        "400":
+          description: Ошибка (негативный баланс и пр.)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /cards/{id}/masked:
+    get:
+      summary: Получить маскированный номер карты
+      tags: [Cards]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/cardId"
+      responses:
+        "200":
+          description: Маскированный номер (в теле plain/text)
+          content:
+            text/plain:
+              schema:
+                type: string
+        "404":
+          description: Карта не найдена
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /cards/{id}/active:
+    get:
+      summary: Проверить, активна ли карта
+      tags: [Cards]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/cardId"
+      responses:
+        "200":
+          description: true/false
+          content:
+            text/plain:
+              schema:
+                type: string
+        "404":
+          description: Карта не найдена
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /cards/transfer:
+    post:
+      summary: Перевод между картами
+      tags: [Transfers]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TransferRequest"
+      responses:
+        "200":
+          description: Перевод создан / выполнен
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransferResponse"
+        "400":
+          description: Ошибка бизнес-логики (недостаточно средств, перевод на ту же карту и т.д.)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Доступ запрещен
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /transfers:
+    get:
+      summary: Получить все переводы (может быть админ/пользователь с фильтром)
+      tags: [Transfers]
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: page
+          schema:
+            type: integer
+        - in: query
+          name: size
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Страница переводов
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  content:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/TransferResponse"
+                  totalElements:
+                    type: integer
+                  totalPages:
+                    type: integer
+                  number:
+                    type: integer
+
+  /transfers/{id}:
+    get:
+      summary: Получить перевод по id
+      tags: [Transfers]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Transfer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransferResponse"
+        "404":
+          description: Перевод не найден
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /users/{id}:
+    get:
+      summary: Получить пользователя по id
+      tags: [Users]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: User
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserResponse"
+        "404":
+          description: Пользователь не найден
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+tags:
+  - name: Auth
+    description: Регистрация и аутентификация (JWT)
+  - name: Cards
+    description: Операции с картами — CRUD, баланс, статус, маскировка, проверка активности
+  - name: Transfers
+    description: Создание и просмотр переводов между картами
+  - name: Users
+    description: Просмотр информации о пользователях
